@@ -1,0 +1,6 @@
+node_modules/
+uploads/
+.env
+dist/
+.env.production
+.DEPLOYMENT.md
