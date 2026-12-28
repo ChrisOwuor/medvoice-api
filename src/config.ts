@@ -1,5 +1,7 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { z } from 'zod';
+
+dotenv.config({ path: process.env.NODE_ENV === 'production' ? '.env.production' : '.env' });
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
@@ -10,7 +12,6 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().email(),
   ADMIN_PASSWORD: z.string().min(8),
   RATE_CENTS_PER_HOUR: z.coerce.number().int().positive().default(500),
-  MAX_RECORDING_SEC: z.coerce.number().int().positive().default(900),
   UPLOAD_GRACE_MIN: z.coerce.number().int().positive().default(10),
   ROOM_IDLE_MINUTES: z.coerce.number().int().positive().default(10),
   ROOM_CLEANUP_INTERVAL_MINUTES: z.coerce.number().int().positive().default(1),
@@ -18,11 +19,21 @@ const envSchema = z.object({
   CLOUDFLARE_TURN_KEY_ID: z.string().optional(),
   CLOUDFLARE_TURN_KEY_SECRET: z.string().optional(),
   TURN_CREDENTIAL_TTL_SECONDS: z.coerce.number().int().min(300).max(172800).default(3600),
+  STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_SESSION_TOKEN: z.string().optional(),
+  S3_PRESIGN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
 });
 
 export const config = envSchema.superRefine((env, ctx) => {
   if (Boolean(env.CLOUDFLARE_TURN_KEY_ID) !== Boolean(env.CLOUDFLARE_TURN_KEY_SECRET)) {
     ctx.addIssue({ code: 'custom', message: 'CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_KEY_SECRET must be set together', path: ['CLOUDFLARE_TURN_KEY_ID'] });
+  }
+  if (env.STORAGE_PROVIDER === 's3' && (!env.S3_BUCKET || !env.S3_REGION || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY)) {
+    ctx.addIssue({ code: 'custom', message: 'S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required when STORAGE_PROVIDER=s3', path: ['STORAGE_PROVIDER'] });
   }
 }).parse(process.env);
 

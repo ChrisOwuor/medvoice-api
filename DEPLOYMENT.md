@@ -1,6 +1,6 @@
 # Medvoice production deployment runbook
 
-This guide deploys the Express + Socket.IO API to a fresh DigitalOcean Ubuntu Droplet, the React/Vite frontend to Vercel, and uses MongoDB Atlas for the database. It includes the first deployment, Nginx/HTTPS setup, MongoDB Compass access, verification, updates, logs, and recovery.
+This guide deploys the Express + Socket.IO API to a fresh DigitalOcean Ubuntu Droplet, the React/Vite frontend to Vercel, and either MongoDB Atlas or local MongoDB Community Server. It includes the first deployment, Nginx/HTTPS setup, MongoDB Compass access, verification, updates, logs, and recovery.
 
 Replace all values in `<ANGLE_BRACKETS>` before running commands. Do not paste real secrets into chat, commit them to Git, or put backend secrets into Vercel. Run server commands from a local PowerShell terminal using `ssh`, or directly in the Droplet console.
 
@@ -137,13 +137,82 @@ npm --version
 sudo npm install --global pm2
 ```
 
-## 7. Allow the Droplet in MongoDB Atlas
+## 7. Set up the database: Atlas or local MongoDB
+
+Choose one option below. **Atlas is the simpler managed option.** If you prefer MongoDB installed on this Droplet, use the local MongoDB option. The API connects to whichever database is set in `MONGODB_URI` in its `.env` file.
+
+### Option A: MongoDB Atlas
 
 In Atlas, open **Security → Network Access → IP Access List** and add the Droplet's public IPv4 as a `/32` entry. Add your workstation's current public IP separately if MongoDB Compass will connect directly from your computer. Do not use `0.0.0.0/0` for a production database.
 
 Create a dedicated database user for the API, with access only to the `medvoice` database if your Atlas configuration supports that scope. Use that username/password in `MONGODB_URI`. URL-encode special characters in the password (for example, `@` becomes `%40`).
 
 Atlas requires the source IP to be on the project's IP access list and a database user to exist. See [MongoDB's Atlas + Compass instructions](https://www.mongodb.com/docs/atlas/compass-connection/).
+
+Use the Atlas URI in the API `.env`, for example:
+
+```dotenv
+MONGODB_URI=mongodb+srv://<DB_USER>:<URL_ENCODED_PASSWORD>@<ATLAS_CLUSTER>/medvoice?retryWrites=true&w=majority
+```
+
+### Option B: Install MongoDB Community Server on this Droplet
+
+These commands are for the Ubuntu 24.04 LTS Droplet from the official MongoDB 8.0 APT repository. Run them as the `deploy` user with `sudo`:
+
+```bash
+sudo apt-get install -y gnupg curl
+curl -fsSL https://pgp.mongodb.com/server-8.0.asc | sudo gpg -o /usr/share/keyrings/mongodb-server-8.0.gpg --dearmor
+echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg ] https://repo.mongodb.org/apt/ubuntu noble/mongodb-org/8.0 multiverse" | sudo tee /etc/apt/sources.list.d/mongodb-org-8.0.list
+sudo apt-get update
+sudo apt-get install -y mongodb-org
+sudo systemctl enable --now mongod
+sudo systemctl status mongod --no-pager
+```
+
+The default MongoDB config binds to localhost (`127.0.0.1`), which is what we want here: the API on the same Droplet can connect, but MongoDB is not exposed to the internet. Do not add port 27017 to either firewall and do not change `bindIp` to `0.0.0.0`.
+
+Create a database user with access to the app database. Open the shell:
+
+```bash
+mongosh
+```
+
+At the `mongosh` prompt, create the database-scoped user (replace the placeholders with a strong unique username/password):
+
+```javascript
+use admin
+db.createUser({ user: "<DB_USER>", pwd: "<STRONG_DB_PASSWORD>", roles: [{ role: "readWrite", db: "medvoice" }] })
+exit
+```
+
+Then turn on authorization. Edit `/etc/mongod.conf`:
+
+```bash
+sudo nano /etc/mongod.conf
+```
+
+Under the existing `security:` section, set:
+
+```yaml
+security:
+  authorization: enabled
+```
+
+Keep the existing `net.bindIp: 127.0.0.1` value. If there is already a `security:` section, add `authorization: enabled` underneath it rather than creating a duplicate. Restart and verify:
+
+```bash
+sudo systemctl restart mongod
+sudo systemctl status mongod --no-pager
+mongosh --quiet --eval 'db.runCommand({ ping: 1 })' 'mongodb://<DB_USER>:<URL_ENCODED_PASSWORD>@127.0.0.1:27017/medvoice?authSource=admin'
+```
+
+Use this URI in the API's production `.env`:
+
+```dotenv
+MONGODB_URI=mongodb://<DB_USER>:<URL_ENCODED_PASSWORD>@127.0.0.1:27017/medvoice?authSource=admin
+```
+
+URL-encode reserved password characters (for example, `@` becomes `%40`). MongoDB's default localhost binding and service commands are documented in [MongoDB's Ubuntu Community installation guide](https://www.mongodb.com/docs/v8.0/tutorial/install-mongodb-on-ubuntu/). With local MongoDB, Compass on your PC cannot connect directly over the public network; use an SSH tunnel or use Atlas for remote administration.
 
 ## 8. Deploy the API code
 
@@ -152,7 +221,7 @@ The API repository must be accessible to the Droplet. For a private GitHub repos
 ```bash
 sudo mkdir -p /var/www/medvoice-api
 sudo chown deploy:deploy /var/www/medvoice-api
-git clone <API_GIT_SSH_URL> /var/www/medvoice-api
+git clone https://github.com/ChrisOwuor/medvoice-api.git /var/www/medvoice-api
 cd /var/www/medvoice-api
 npm ci
 ```
@@ -297,7 +366,7 @@ Push the frontend repository to GitHub/GitLab/Bitbucket, then import it in Verce
 - Output directory: `dist`
 - Production environment variable: `VITE_API_URL=https://api.<YOUR_DOMAIN>/api`
 
-The frontend repository includes `vercel.json` for SPA deep links and `.env.example` with the local API URL. On Vercel, set `VITE_API_URL` as a production environment variable to the public API URL. Vite variables prefixed with `VITE_` are public in the built frontend, so only put the API URL there—no secrets. Redeploy after adding or changing environment variables.
+The frontend repository includes `vercel.json` for SPA deep links and same-origin API/Socket.IO proxying. On Vercel, set Production `VITE_API_URL=/api`. The `/api/*` and `/socket.io/*` rewrites forward to the Droplet. Vite variables prefixed with `VITE_` are public in the built frontend, so only put public configuration there—no secrets. Redeploy after adding or changing environment variables.
 
 After Vercel assigns a production domain, set the API's `CLIENT_ORIGIN` to that exact origin (scheme + hostname, no path or trailing slash), e.g. `https://medvoice.vercel.app`. If using a custom frontend domain, set `CLIENT_ORIGIN` to that domain instead. Restart the API after changing `.env`:
 
@@ -309,14 +378,30 @@ The frontend and API are on different sites in this setup, so `COOKIE_SAME_SITE=
 
 ## 12. MongoDB Compass setup
 
-Compass runs on your Windows workstation; it is separate from the API server. In MongoDB Atlas:
+Compass runs on your Windows workstation. Choose the section matching the database option from Step 7.
 
-1. Add your current workstation public IP to **Security → Network Access → IP Access List** (in addition to the Droplet's IP).
-2. Go to **Database → Connect → Compass** and copy the Compass connection URI.
-3. Open Compass on Windows, create a connection, paste the URI, replace the password placeholder with your database user's password, and connect.
-4. Select the `medvoice` database to view collections such as users, rooms, recordings, wallets, transactions, and withdrawals.
+### If using Atlas
 
-Do not open port 27017 on the Droplet. Compass should connect to Atlas directly using Atlas's URI and IP access list, not through the API server.
+1. Add your current workstation public IP to **Security → Network Access → IP Access List** (in addition to the Droplet IP).
+2. In Atlas, go to **Database → Connect → Compass** and copy the Compass URI.
+3. Open Compass on Windows, paste the URI, replace the password placeholder, and connect.
+4. Select the `medvoice` database to view users, rooms, recordings, wallets, transactions, and withdrawals.
+
+### If using local MongoDB on the Droplet
+
+Keep MongoDB bound to `127.0.0.1` and port 27017 closed in both firewalls. From PowerShell, create an SSH tunnel using your key and Droplet IP:
+
+```powershell
+ssh -i "$env:USERPROFILE\.ssh\medvoice_droplet" -N -L 27018:127.0.0.1:27017 deploy@<DROPLET_IPV4>
+```
+
+Keep that terminal running while you use Compass. In Compass, connect to:
+
+```text
+mongodb://<DB_USER>:<URL_ENCODED_PASSWORD>@localhost:27018/medvoice?authSource=admin
+```
+
+The tunnel forwards your local port 27018 over authenticated SSH to MongoDB's localhost port on the Droplet. Stop the tunnel with Ctrl+C when finished.
 
 ## 13. First deployment verification
 
@@ -389,11 +474,11 @@ du -sh /var/www/medvoice-api/uploads
 
 Recordings are stored in `/var/www/medvoice-api/uploads`; keep that directory on persistent storage. Do not run cleanup commands against it unless you intentionally want to delete recordings.
 
-### If the API cannot connect to Atlas
+### If the API cannot connect to MongoDB
 
 - Verify the database user/password and URL-encode reserved characters in the password.
-- Check Atlas IP Access List includes the Droplet's current public IP.
-- Check the URI database name and Atlas cluster status.
+- For Atlas, check the IP Access List includes the Droplet's current public IP and verify the URI and cluster status.
+- For local MongoDB, run `sudo systemctl status mongod --no-pager`, verify the URI uses `127.0.0.1:27017`, and check `/var/log/mongodb/mongod.log`.
 - Inspect API logs with `pm2 logs medvoice-api`.
 
 ### If login is not retained in the browser
@@ -422,5 +507,6 @@ Recordings are stored in `/var/www/medvoice-api/uploads`; keep that directory on
 - [DigitalOcean firewall rules](https://docs.digitalocean.com/products/networking/firewalls/how-to/configure-rules/)
 - [DigitalOcean Nginx + Let's Encrypt setup](https://www.digitalocean.com/community/tutorials/how-to-secure-nginx-with-let-s-encrypt-on-ubuntu-22-04)
 - [MongoDB Atlas connection from Compass](https://www.mongodb.com/docs/atlas/compass-connection/)
+- [MongoDB Community installation on Ubuntu](https://www.mongodb.com/docs/v8.0/tutorial/install-mongodb-on-ubuntu/)
 - [PM2 startup hook](https://pm2.io/docs/runtime/guide/startup-hook/)
 - [Vercel Vite deployment](https://vercel.com/docs/frameworks/frontend/vite)

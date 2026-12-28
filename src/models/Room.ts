@@ -4,6 +4,14 @@ export type RoomStatus = 'waiting' | 'joined' | 'audio_check' | 'recording' | 'p
 export type RoomEndReason = 'manual' | 'timeout' | 'interrupted';
 export interface IRoom {
   creator: Types.ObjectId;
+  pair: Types.ObjectId;
+  specialty: string;
+  topic: string;
+  recordingNumber?: number;
+  recordingId?: string;
+  uploadObjectKey?: string;
+  uploadMimeType?: string;
+  uploadSizeBytes?: number;
   members: Types.ObjectId[];
   status: RoomStatus;
   startedAt?: Date;
@@ -11,15 +19,25 @@ export interface IRoom {
   recording?: Types.ObjectId;
   createdAt: Date;
   confirmed: Types.ObjectId[];
+  consentConfirmed: Types.ObjectId[];
   endReason?: RoomEndReason;
   updatedAt: Date;
 }
 
 const roomSchema = new Schema<IRoom>({
   creator: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  pair: { type: Schema.Types.ObjectId, ref: 'Pair' },
+  specialty: { type: String, trim: true, maxlength: 120 },
+  topic: { type: String, trim: true, maxlength: 120 },
+  recordingNumber: Number,
+  recordingId: String,
+  uploadObjectKey: String,
+  uploadMimeType: String,
+  uploadSizeBytes: Number,
   members: { type: [Schema.Types.ObjectId], ref: 'User', required: true, validate: (v: Types.ObjectId[]) => v.length <= 2 },
   status: { type: String, enum: ['waiting', 'joined', 'audio_check', 'recording', 'processing', 'submitted', 'failed'], default: 'waiting', required: true },
   confirmed: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+  consentConfirmed: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   startedAt: Date,
   endedAt: Date,
   endReason: { type: String, enum: ['manual', 'timeout', 'interrupted'] },
