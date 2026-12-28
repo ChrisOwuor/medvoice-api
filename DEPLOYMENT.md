@@ -1,5 +1,43 @@
 # Medvoice production deployment runbook
 
+## AWS EC2 quick deployment (Ubuntu 26.04)
+
+The current one-VM setup uses this repository for the API, AWS Secrets Manager for production configuration, and Nginx only as the API reverse proxy for `api.cosavo.co.ke`. The frontend remains hosted separately.
+
+Before running the script, confirm:
+
+- The EC2 instance is Ubuntu 26.04 x86_64 and has outbound HTTPS access.
+- DNS A record `api.cosavo.co.ke` points to the instance.
+- The EC2 security group allows inbound TCP 22, 80, and 443. Do not expose API port 4000 publicly.
+- MongoDB Atlas IP Access List allows the EC2 public IPv4 address.
+- The instance's existing IAM role has `secretsmanager:GetSecretValue` permission scoped to the production secret.
+- The secret is named `medvoice/production` in `eu-north-1` and its SecretString is a JSON object whose environment variable names and values match the settings in `.env.production.example`.
+
+After committing and pushing `deploy-ec2.sh` to the public GitHub repository, connect to the instance over SSH and run:
+
+```bash
+curl -fsSLo /tmp/deploy-ec2.sh https://raw.githubusercontent.com/ChrisOwuor/medvoice-api/main/deploy-ec2.sh
+sudo bash /tmp/deploy-ec2.sh
+```
+
+The script installs Node.js 26, Git, AWS CLI, Nginx, and Certbot; fetches the secret using the EC2 role; writes `/var/www/medvoice-api/.env.production` with restricted permissions; clones or fast-forward updates this repository; installs dependencies, builds the API, seeds the admin account, and configures a `systemd` service. It then configures an API-only Nginx proxy and requests a Let's Encrypt certificate. It prompts for a certificate contact email. It does not configure the AWS security group, DNS, or Atlas IP Access List.
+
+The script defaults to secret `medvoice/production`, region `eu-north-1`, and host `api.cosavo.co.ke`. Override those defaults when needed:
+
+```bash
+sudo MEDVOICE_SECRET_ID='medvoice/production' MEDVOICE_AWS_REGION='eu-north-1' MEDVOICE_API_DOMAIN='api.cosavo.co.ke' bash /tmp/deploy-ec2.sh
+```
+
+Useful checks after deployment:
+
+```bash
+systemctl status medvoice-api --no-pager
+journalctl -u medvoice-api -n 100 --no-pager
+curl -i https://api.cosavo.co.ke/api/health
+```
+
+The manual DigitalOcean runbook follows for reference; its server setup steps are not needed when using `deploy-ec2.sh`.
+
 This guide deploys the Express + Socket.IO API to a fresh DigitalOcean Ubuntu Droplet, the React/Vite frontend to Vercel, and either MongoDB Atlas or local MongoDB Community Server. It includes the first deployment, Nginx/HTTPS setup, MongoDB Compass access, verification, updates, logs, and recovery.
 
 Replace all values in `<ANGLE_BRACKETS>` before running commands. Do not paste real secrets into chat, commit them to Git, or put backend secrets into Vercel. Run server commands from a local PowerShell terminal using `ssh`, or directly in the Droplet console.
