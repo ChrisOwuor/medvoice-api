@@ -95,6 +95,13 @@ for key, value in values.items():
     if isinstance(value, (dict, list)) or value is None:
         raise SystemExit(f"Environment variable {key} must have a string or number value.")
     text = str(value)
+    if key == "RTC_ICE_SERVERS":
+        # Its value is itself JSON. Keep inner double quotes intact for dotenv,
+        # otherwise dotenv preserves the backslashes and JSON.parse rejects it.
+        if "\n" in text or "\r" in text:
+            raise SystemExit("RTC_ICE_SERVERS must be a single-line JSON string.")
+        lines.append(f"{key}={text}\n")
+        continue
     escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r").replace("\n", "\\n")
     lines.append(f'{key}="{escaped}"\n')
 
