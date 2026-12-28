@@ -28,6 +28,19 @@ The script defaults to secret `medvoice/production`, region `eu-north-1`, and ho
 sudo MEDVOICE_SECRET_ID='medvoice/production' MEDVOICE_AWS_REGION='eu-north-1' MEDVOICE_API_DOMAIN='api.cosavo.co.ke' bash /tmp/deploy-ec2.sh
 ```
 
+Use `update-ec2.sh` for routine deployments after the first setup. It refreshes the secret, pulls the latest code, runs `npm ci` and `npm run build`, then restarts the service and checks local health. It does not rerun the seed script or configure packages, Nginx, or TLS. For a Secrets Manager-only change, use its environment-only mode to skip Git and the build:
+
+```bash
+sudo bash /tmp/update-ec2.sh --env-only
+```
+
+For a code update, fetch the pushed script and run it without the flag:
+
+```bash
+curl -fsSLo /tmp/update-ec2.sh https://raw.githubusercontent.com/ChrisOwuor/medvoice-api/main/update-ec2.sh
+sudo bash /tmp/update-ec2.sh
+```
+
 Useful checks after deployment:
 
 ```bash

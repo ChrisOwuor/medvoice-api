@@ -142,7 +142,8 @@ ReadWritePaths=${APP_DIR}/uploads
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --now "$SERVICE_NAME"
+systemctl enable "$SERVICE_NAME"
+systemctl restart "$SERVICE_NAME"
 
 log 'Configuring Nginx for the API hostname only.'
 cat > /etc/nginx/sites-available/medvoice-api <<EOF
