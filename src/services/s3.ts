@@ -87,7 +87,8 @@ export async function verifyS3Object(key: string, expectedSize: number, expected
   if (!response.ok) throw new Error(`S3 object verification failed (${response.status})`);
   const size = Number(response.headers.get('content-length'));
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  const normalizedExpectedType = expectedType.split(';')[0].trim().toLowerCase();
   if (size !== expectedSize) throw new Error('Uploaded file size did not match the upload request');
-  if (type !== expectedType.toLowerCase()) throw new Error('Uploaded file type did not match the upload request');
+  if (type !== normalizedExpectedType) throw new Error('Uploaded file type did not match the upload request');
   return { sizeBytes: size, mimeType: type };
 }
