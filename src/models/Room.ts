@@ -2,11 +2,13 @@ import mongoose, { Schema, Types } from 'mongoose';
 
 export type RoomStatus = 'waiting' | 'joined' | 'audio_check' | 'recording' | 'processing' | 'submitted' | 'failed';
 export type RoomEndReason = 'manual' | 'timeout' | 'interrupted';
+export type RoomRtcProvider = 'webrtc' | 'agora';
 export interface IRoom {
   creator: Types.ObjectId;
   pair: Types.ObjectId;
   specialty: string;
   topic: string;
+  rtcProvider?: RoomRtcProvider;
   recordingNumber?: number;
   recordingId?: string;
   uploadObjectKey?: string;
@@ -29,6 +31,7 @@ const roomSchema = new Schema<IRoom>({
   pair: { type: Schema.Types.ObjectId, ref: 'Pair' },
   specialty: { type: String, trim: true, maxlength: 120 },
   topic: { type: String, trim: true, maxlength: 120 },
+  rtcProvider: { type: String, enum: ['webrtc', 'agora'], default: 'webrtc', required: true },
   recordingNumber: Number,
   recordingId: String,
   uploadObjectKey: String,

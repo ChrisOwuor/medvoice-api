@@ -15,7 +15,7 @@ roomsRouter.use((req, res, next) => req.user?.role === 'admin' ? res.status(403)
 
 roomsRouter.post('/', async (req, res, next) => {
   try {
-    const input = z.object({ pairId: z.string().trim().toUpperCase().regex(/^PAIR-[A-Z0-9-]{1,30}$/), specialty: z.string().trim().min(1).max(120), topic: z.string().trim().min(1).max(120) }).parse(req.body);
+    const input = z.object({ pairId: z.string().trim().toUpperCase().regex(/^PAIR-[A-Z0-9-]{1,30}$/), specialty: z.string().trim().min(1).max(120), topic: z.string().trim().min(1).max(120), rtcProvider: z.enum(['webrtc', 'agora']).default('webrtc') }).parse(req.body);
     if (!(await Specialty.exists({ name: input.specialty }))) return res.status(400).json({ error: 'Choose a medical specialty from the available list' });
     const room = await createRoom(req.user!.id, input);
     return res.status(201).json({ id: room.id });
@@ -54,6 +54,7 @@ roomsRouter.get('/:id', async (req, res, next) => {
       recordingId: room.recordingId,
       specialty: room.specialty,
       topic: room.topic,
+      rtcProvider: room.rtcProvider ?? 'webrtc',
       creatorId: room.creator.toString(),
       status: room.status,
       startedAt: room.startedAt,

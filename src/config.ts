@@ -19,6 +19,9 @@ const envSchema = z.object({
   CLOUDFLARE_TURN_KEY_ID: z.string().optional(),
   CLOUDFLARE_TURN_KEY_SECRET: z.string().optional(),
   TURN_CREDENTIAL_TTL_SECONDS: z.coerce.number().int().min(300).max(172800).default(3600),
+  AGORA_APP_ID: z.string().optional(),
+  AGORA_APP_CERTIFICATE: z.string().optional(),
+  AGORA_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(3600),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().optional(),
@@ -34,6 +37,9 @@ export const config = envSchema.superRefine((env, ctx) => {
   }
   if (env.STORAGE_PROVIDER === 's3' && (!env.S3_BUCKET || !env.S3_REGION || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY)) {
     ctx.addIssue({ code: 'custom', message: 'S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY are required when STORAGE_PROVIDER=s3', path: ['STORAGE_PROVIDER'] });
+  }
+  if (Boolean(env.AGORA_APP_ID) !== Boolean(env.AGORA_APP_CERTIFICATE)) {
+    ctx.addIssue({ code: 'custom', message: 'AGORA_APP_ID and AGORA_APP_CERTIFICATE must be set together', path: ['AGORA_APP_ID'] });
   }
 }).parse(process.env);
 

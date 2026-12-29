@@ -17,6 +17,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "agora-token": "^2.0.7",
     "bcryptjs": "^3.0.3",
     "cookie": "^2.0.2",
     "cookie-parser": "^1.4.7",

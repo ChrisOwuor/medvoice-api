@@ -1,11 +1,29 @@
 import { Router } from 'express';
+import { createHash } from 'node:crypto';
+import { RtcRole, RtcTokenBuilder } from 'agora-token';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { config, iceServerSchema, rtcIceServers } from '../config';
+import { Room } from '../models/Room';
 
 export const rtcRouter = Router();
 const issuedAt = new Map<string, number[]>();
 const cloudflareResponse = z.object({ iceServers: z.array(iceServerSchema).min(1) });
+
+rtcRouter.get('/agora-token/:roomId', requireAuth, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!config.AGORA_APP_ID || !config.AGORA_APP_CERTIFICATE) return res.status(503).json({ error: 'Agora Studio is not configured' });
+  const roomId = z.string().regex(/^[a-f\d]{24}$/i).safeParse(req.params.roomId);
+  if (!roomId.success) return res.status(400).json({ error: 'Invalid room id' });
+  const room = await Room.findById(roomId.data).select('members rtcProvider status').lean();
+  if (!room || !room.members.some(member => member.toString() === req.user!.id)) return res.status(404).json({ error: 'Room not found or you are not a member' });
+  if (room.rtcProvider !== 'agora') return res.status(409).json({ error: 'This room uses the standard WebRTC call' });
+  if (!['waiting', 'joined', 'audio_check', 'recording'].includes(room.status)) return res.status(409).json({ error: 'This room is no longer available for a call' });
+  const uid = createHash('sha256').update(`${roomId.data}:${req.user!.id}`).digest().readUInt32BE(0) || 1;
+  const expiresAt = Math.floor(Date.now() / 1000) + config.AGORA_TOKEN_TTL_SECONDS;
+  const token = RtcTokenBuilder.buildTokenWithUid(config.AGORA_APP_ID, config.AGORA_APP_CERTIFICATE, roomId.data, uid, RtcRole.PUBLISHER, expiresAt, expiresAt);
+  return res.json({ appId: config.AGORA_APP_ID, channel: roomId.data, uid, token, expiresAt });
+});
 
 rtcRouter.get('/ice-servers', requireAuth, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

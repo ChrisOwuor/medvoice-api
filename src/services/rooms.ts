@@ -7,11 +7,11 @@ import { emitRoomCancelled, emitRoomChanged } from './realtime';
 let roomCleanupTimer: ReturnType<typeof setInterval> | undefined;
 let cleanupRunning = false;
 
-export async function createRoom(creatorId: string, input: { pairId: string; specialty: string; topic: string }) {
+export async function createRoom(creatorId: string, input: { pairId: string; specialty: string; topic: string; rtcProvider?: 'webrtc' | 'agora' }) {
   const creator = objectId(creatorId);
   const pair = await Pair.findOne({ pairId: input.pairId, members: creator });
   if (!pair) throw new Error('PAIR_NOT_ASSIGNED');
-  const room = await Room.create({ creator, pair: pair._id, specialty: input.specialty, topic: input.topic, members: [creator], confirmed: [], consentConfirmed: [], status: 'waiting' });
+  const room = await Room.create({ creator, pair: pair._id, specialty: input.specialty, topic: input.topic, rtcProvider: input.rtcProvider ?? 'webrtc', members: [creator], confirmed: [], consentConfirmed: [], status: 'waiting' });
   emitRoomChanged(room.id);
   return room;
 }
