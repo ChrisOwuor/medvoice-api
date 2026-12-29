@@ -43,8 +43,9 @@ async function finalizeRecording(room: HydratedDocument<IRoom> | null, input: { 
     await Room.updateOne({ _id: room._id }, { $set: { pair: legacyPair._id, recordingId, recordingNumber: legacyPair.lastRecordingNumber, specialty: room.specialty || 'General', topic: room.topic || 'Legacy room' } });
   }
   if (!pairId) throw new Error('Room pair was not found');
-  const durationSec = Math.max(0, Math.floor((room.endedAt.getTime() - room.startedAt.getTime()) / 1000));
-  const earningCents = calcEarningCents(durationSec);
+  const measuredDurationSec = Math.max(0, Math.floor((room.endedAt.getTime() - room.startedAt.getTime()) / 1000));
+  const durationSec = Math.min(measuredDurationSec, 3660);
+  const earningCents = calcEarningCents(Math.min(durationSec, 3600));
   const session = await mongoose.startSession();
   let result: { recordingId: string; url: string } | undefined;
   try {
