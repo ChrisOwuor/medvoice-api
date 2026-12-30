@@ -21,7 +21,7 @@ const envSchema = z.object({
   TURN_CREDENTIAL_TTL_SECONDS: z.coerce.number().int().min(300).max(172800).default(3600),
   AGORA_APP_ID: z.string().optional(),
   AGORA_APP_CERTIFICATE: z.string().optional(),
-  AGORA_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(3600),
+  AGORA_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(7200),
   STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
   S3_BUCKET: z.string().optional(),
   S3_REGION: z.string().optional(),

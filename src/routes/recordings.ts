@@ -44,8 +44,8 @@ async function finalizeRecording(room: HydratedDocument<IRoom> | null, input: { 
   }
   if (!pairId) throw new Error('Room pair was not found');
   const measuredDurationSec = Math.max(0, Math.floor((room.endedAt.getTime() - room.startedAt.getTime()) / 1000));
-  const durationSec = Math.min(measuredDurationSec, 3660);
-  const earningCents = calcEarningCents(Math.min(durationSec, 3600));
+  const durationSec = Math.min(measuredDurationSec, 5460);
+  const earningCents = calcEarningCents(Math.min(durationSec, 5400));
   const session = await mongoose.startSession();
   let result: { recordingId: string; url: string } | undefined;
   try {
