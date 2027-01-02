@@ -43,7 +43,7 @@ async function finalizeRecording(room: HydratedDocument<IRoom> | null, input: { 
     await Room.updateOne({ _id: room._id }, { $set: { pair: legacyPair._id, recordingId, recordingNumber: legacyPair.lastRecordingNumber, specialty: room.specialty || 'General', topic: room.topic || 'Legacy room' } });
   }
   if (!pairId) throw new Error('Room pair was not found');
-  const measuredDurationSec = Math.max(0, Math.floor((room.endedAt.getTime() - room.startedAt.getTime()) / 1000));
+  const measuredDurationSec = Math.max(0, Math.floor((room.endedAt.getTime() - room.startedAt.getTime() - (room.totalPausedMs || 0)) / 1000));
   const durationSec = Math.min(measuredDurationSec, 5460);
   const earningCents = calcEarningCents(Math.min(durationSec, 5400));
   const session = await mongoose.startSession();
@@ -87,7 +87,7 @@ uploadRouter.post('/rooms/:id/recording', requireAuth, upload.single('audio'), a
     const { id } = paramsSchema.parse(req.params);
     const room = await Room.findById(id);
     if (!room) { if (file) await unlink(file.path).catch(() => undefined); return res.status(404).json({ error: 'Room not found' }); }
-    if (!room.creator.equals(req.user!.id)) { if (file) await unlink(file.path).catch(() => undefined); return res.status(403).json({ error: 'Room creator only' }); }
+    if (!room.members.some(member => member.toString() === req.user!.id)) { if (file) await unlink(file.path).catch(() => undefined); return res.status(403).json({ error: 'Room members only' }); }
     if (room.status !== 'processing') { if (file) await unlink(file.path).catch(() => undefined); return res.status(409).json({ error: 'Room must be processing before upload' }); }
     if (!file) return res.status(400).json({ error: 'Audio file is required' });
     if (room.members.length !== 2 || !room.startedAt || !room.endedAt || !room.recordingId) return res.status(409).json({ error: 'Room is missing recording participants, ID, or timestamps' });
@@ -114,7 +114,7 @@ uploadRouter.post('/rooms/:id/recording/upload-intent', requireAuth, async (req,
     if (config.STORAGE_PROVIDER !== 's3') return res.status(409).json({ error: 'Direct S3 upload is not enabled' });
     const { id } = paramsSchema.parse(req.params);
     const input = z.object({ mimeType: z.enum(['audio/webm', 'audio/webm;codecs=opus', 'audio/mpeg']), sizeBytes: z.number().int().positive().max(512 * 1024 * 1024) }).parse(req.body);
-    const room = await Room.findOne({ _id: id, creator: req.user!.id, status: 'processing' }).populate('pair', 'pairId');
+    const room = await Room.findOne({ _id: id, members: req.user!.id, status: 'processing' }).populate('pair', 'pairId');
     if (!room) return res.status(404).json({ error: 'Uploadable room not found' });
     if (!room.startedAt || !room.endedAt || room.members.length !== 2) return res.status(409).json({ error: 'Room is missing recording details' });
     if (!room.recordingId || !room.pair) return res.status(409).json({ error: 'Legacy room upload is not available through direct S3 yet; contact an admin to migrate this active room' });
@@ -131,7 +131,7 @@ uploadRouter.post('/rooms/:id/recording/complete-upload', requireAuth, async (re
   try {
     if (config.STORAGE_PROVIDER !== 's3') return res.status(409).json({ error: 'Direct S3 upload is not enabled' });
     const { id } = paramsSchema.parse(req.params);
-    const room = await Room.findOne({ _id: id, creator: req.user!.id, status: 'processing' });
+    const room = await Room.findOne({ _id: id, members: req.user!.id, status: 'processing' });
     if (!room || !room.uploadObjectKey || !room.uploadMimeType || !room.uploadSizeBytes) return res.status(409).json({ error: 'No pending S3 upload was found' });
     const verified = await verifyS3Object(room.uploadObjectKey, room.uploadSizeBytes, room.uploadMimeType);
     const receipt = await finalizeRecording(room, { storageKey: room.uploadObjectKey, storageProvider: 's3', sizeBytes: verified.sizeBytes, mimeType: verified.mimeType });

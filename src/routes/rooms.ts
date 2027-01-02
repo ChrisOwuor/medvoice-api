@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { Room } from '../models/Room';
 import { Pair } from '../models/Pair';
 import { Specialty } from '../models/Specialty';
-import { createRoom, joinRoom, confirmRoomAudio, startRoom, endRecordingRoom, retryRoomUpload } from '../services/rooms';
+import { createRoom, joinRoom, confirmRoomAudio, startRoom, endRecordingRoom, retryRoomUpload, setRecordingPaused } from '../services/rooms';
 import { emitRoomCancelled } from '../services/realtime';
 
 export const roomsRouter = Router();
@@ -59,10 +59,21 @@ roomsRouter.get('/:id', async (req, res, next) => {
       status: room.status,
       startedAt: room.startedAt,
       endedAt: room.endedAt,
+      paused: Boolean(room.pausedAt),
+      totalPausedMs: (room.totalPausedMs || 0) + (room.pausedAt ? Math.max(0, Date.now() - room.pausedAt.getTime()) : 0),
       serverNow: new Date().toISOString(),
       members,
       recording: recording?._id ? { id: recording._id.toString(), earningCents: recording.earningCents } : undefined,
     });
+  } catch (err) { next(err); }
+});
+roomsRouter.post('/:id/pause', async (req, res, next) => {
+  try {
+    const id = idSchema.parse(req.params.id);
+    const input = z.object({ paused: z.boolean() }).parse(req.body);
+    const room = await setRecordingPaused(id, req.user!.id, input.paused);
+    if (!room) return res.status(409).json({ error: 'Room is not recording or you are not a member' });
+    return res.json({ id, status: room.status, paused: Boolean(room.pausedAt), totalPausedMs: room.totalPausedMs || 0 });
   } catch (err) { next(err); }
 });
 roomsRouter.post('/:id/confirm-audio', async (req, res, next) => {
@@ -91,7 +102,7 @@ roomsRouter.post('/:id/end', async (req, res, next) => {
   try {
     const id = idSchema.parse(req.params.id); const existing = await Room.findById(id);
     if (!existing) return res.status(404).json({ error: 'Room not found' });
-    if (!existing.creator.equals(req.user!.id)) return res.status(403).json({ error: 'Room creator only' });
+    if (!existing.members.some(member => member.toString() === req.user!.id)) return res.status(403).json({ error: 'Room members only' });
     if (existing.status === 'processing') return res.json({ id, status: existing.status, endedAt: existing.endedAt });
     const ended = await endRecordingRoom(id, req.user!.id);
     if (ended) return res.json({ id, status: ended.status, endedAt: ended.endedAt, endReason: ended.endReason });

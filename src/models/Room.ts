@@ -18,6 +18,8 @@ export interface IRoom {
   status: RoomStatus;
   startedAt?: Date;
   endedAt?: Date;
+  pausedAt?: Date;
+  totalPausedMs: number;
   recording?: Types.ObjectId;
   createdAt: Date;
   confirmed: Types.ObjectId[];
@@ -43,6 +45,8 @@ const roomSchema = new Schema<IRoom>({
   consentConfirmed: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   startedAt: Date,
   endedAt: Date,
+  pausedAt: Date,
+  totalPausedMs: { type: Number, default: 0, min: 0 },
   endReason: { type: String, enum: ['manual', 'timeout', 'interrupted'] },
   recording: { type: Schema.Types.ObjectId, ref: 'Recording' },
 }, { timestamps: true });

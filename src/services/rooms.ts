@@ -69,14 +69,29 @@ export async function startRoom(roomId: string, creatorId: string) {
 }
 
 export async function endRecordingRoom(roomId: string, userId?: string) {
-  const room = await Room.findOne({ _id: roomId, status: 'recording', ...(userId ? { creator: userId } : {}) });
+  const room = await Room.findOne({ _id: roomId, status: 'recording', ...(userId ? { members: userId } : {}) });
   if (!room?.startedAt) return null;
   const endedAt = new Date();
-  const ended = await Room.findOneAndUpdate({ _id: room._id, status: 'recording', ...(userId ? { creator: userId } : {}) }, { $set: { status: 'processing', endedAt, endReason: 'manual' } }, { new: true });
+  const totalPausedMs = (room.totalPausedMs || 0) + (room.pausedAt ? Math.max(0, endedAt.getTime() - room.pausedAt.getTime()) : 0);
+  const ended = await Room.findOneAndUpdate({ _id: room._id, status: 'recording', ...(userId ? { members: userId } : {}) }, { $set: { status: 'processing', endedAt, endReason: 'manual', totalPausedMs }, $unset: { pausedAt: 1 } }, { new: true });
   if (ended) {
     emitRoomChanged(roomId);
   }
   return ended;
+}
+
+export async function setRecordingPaused(roomId: string, userId: string, paused: boolean) {
+  const room = await Room.findOne({ _id: roomId, status: 'recording', members: userId });
+  if (!room) return null;
+  const now = new Date();
+  if (paused && !room.pausedAt) room.pausedAt = now;
+  else if (!paused && room.pausedAt) {
+    room.totalPausedMs = (room.totalPausedMs || 0) + Math.max(0, now.getTime() - room.pausedAt.getTime());
+    room.pausedAt = undefined;
+  }
+  await room.save();
+  emitRoomChanged(roomId);
+  return room;
 }
 
 export async function recoverRoomsOnStartup() {

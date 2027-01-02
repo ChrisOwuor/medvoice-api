@@ -68,7 +68,15 @@ export function attachRealtime(server: HttpServer) {
       socketRooms.delete(socket.id);
       for (const roomId of rooms) {
         const remaining = await io!.in(`room:${roomId}:user:${userId}`).fetchSockets();
-        if (remaining.length === 0) io!.to(roomId).emit('room:presence', { roomId, userId, online: false });
+        if (remaining.length === 0) {
+          io!.to(roomId).emit('room:presence', { roomId, userId, online: false });
+          const now = new Date();
+          const active = await Room.findOne({ _id: roomId, status: 'recording', members: userId, pausedAt: { $exists: false } });
+          if (active) {
+            await Room.updateOne({ _id: roomId, status: 'recording', pausedAt: { $exists: false } }, { $set: { pausedAt: now } });
+            io!.to(roomId).emit('room:changed', { roomId });
+          }
+        }
       }
     });
   });
