@@ -1,6 +1,6 @@
 import mongoose, { Schema, Types } from 'mongoose';
 
-export type RoomStatus = 'waiting' | 'joined' | 'audio_check' | 'recording' | 'processing' | 'submitted' | 'failed';
+export type RoomStatus = 'waiting' | 'joined' | 'audio_check' | 'recording' | 'processing' | 'submitted' | 'failed' | 'cancelled';
 export type RoomEndReason = 'manual' | 'timeout' | 'interrupted';
 export type RoomRtcProvider = 'webrtc' | 'agora';
 export interface IRoom {
@@ -40,7 +40,7 @@ const roomSchema = new Schema<IRoom>({
   uploadMimeType: String,
   uploadSizeBytes: Number,
   members: { type: [Schema.Types.ObjectId], ref: 'User', required: true, validate: (v: Types.ObjectId[]) => v.length <= 2 },
-  status: { type: String, enum: ['waiting', 'joined', 'audio_check', 'recording', 'processing', 'submitted', 'failed'], default: 'waiting', required: true },
+  status: { type: String, enum: ['waiting', 'joined', 'audio_check', 'recording', 'processing', 'submitted', 'failed', 'cancelled'], default: 'waiting', required: true },
   confirmed: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   consentConfirmed: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
   startedAt: Date,

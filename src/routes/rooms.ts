@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { Room } from '../models/Room';
 import { Pair } from '../models/Pair';
 import { Specialty } from '../models/Specialty';
-import { createRoom, joinRoom, confirmRoomAudio, startRoom, endRecordingRoom, retryRoomUpload, setRecordingPaused } from '../services/rooms';
+import { createRoom, joinRoom, confirmRoomAudio, startRoom, endRecordingRoom, retryRoomUpload, setRecordingPaused, cancelRecordingRoom } from '../services/rooms';
 import { emitRoomCancelled } from '../services/realtime';
 
 export const roomsRouter = Router();
@@ -107,6 +107,18 @@ roomsRouter.post('/:id/end', async (req, res, next) => {
     const ended = await endRecordingRoom(id, req.user!.id);
     if (ended) return res.json({ id, status: ended.status, endedAt: ended.endedAt, endReason: ended.endReason });
     return res.status(409).json({ error: `Room cannot be ended while ${existing.status}` });
+  } catch (err) { next(err); }
+});
+
+roomsRouter.post('/:id/cancel-recording', async (req, res, next) => {
+  try {
+    const id = idSchema.parse(req.params.id);
+    const cancelled = await cancelRecordingRoom(id, req.user!.id);
+    if (cancelled) return res.json({ id, status: cancelled.status });
+    const existing = await Room.findById(id);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (!existing.members.some(member => member.toString() === req.user!.id)) return res.status(403).json({ error: 'Room members only' });
+    return res.status(409).json({ error: `Room cannot be cancelled while ${existing.status}` });
   } catch (err) { next(err); }
 });
 

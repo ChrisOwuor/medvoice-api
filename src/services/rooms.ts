@@ -94,6 +94,16 @@ export async function setRecordingPaused(roomId: string, userId: string, paused:
   return room;
 }
 
+export async function cancelRecordingRoom(roomId: string, userId: string) {
+  const room = await Room.findOneAndUpdate(
+    { _id: roomId, members: userId, status: { $in: ['recording', 'processing'] } },
+    { $set: { status: 'cancelled', endedAt: new Date(), endReason: 'manual' }, $unset: { pausedAt: 1, uploadObjectKey: 1, uploadMimeType: 1, uploadSizeBytes: 1 } },
+    { new: true },
+  );
+  if (room) emitRoomChanged(roomId);
+  return room;
+}
+
 export async function recoverRoomsOnStartup() {
   const stuckRecording = await Room.find({ status: 'recording' }).select('_id startedAt').lean();
   for (const room of stuckRecording) {
